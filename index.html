@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mini Game Pesawat - Menu Utama</title>
+<style>
+    body { margin: 0; overflow: hidden; background: black; font-family: Arial, sans-serif; }
+    canvas { display: block; margin: 0 auto; background: black; }
+
+    /* Menu Styles */
+    #menuScreen {
+        position: absolute;
+        top: 0; left: 0;
+        width: 100%; height: 100%;
+        background: url('background.jpg') no-repeat center center;
+background-size: cover;
+
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        align-items: center;
+        color: white;
+        z-index: 10;
+    }
+    #menuScreen button {
+        padding: 15px 30px;
+        font-size: 24px;
+        cursor: pointer;
+        border: none;
+        background: white;
+        color: black;
+        border-radius: 10px;
+        margin: 10px;
+        transition: transform 0.2s, background 0.2s;
+    }
+    #menuScreen button:hover {
+        transform: scale(1.1);
+        background: yellow;
+        color: black;
+    }
+    #menuScreen h1 { margin-bottom: 40px; }
+
+    /* Instructions Modal */
+    #instructions {
+        position: absolute;
+        top: 50%; left: 50%;
+        transform: translate(-50%, -50%);
+        background: rgba(0,0,0,0.9);
+        color: white;
+        padding: 30px;
+        border-radius: 10px;
+        display: none;
+        z-index: 20;
+        width: 80%;
+        text-align: center;
+    }
+    #instructions button {
+        margin-top: 20px;
+        padding: 10px 20px;
+        font-size: 18px;
+        border-radius: 8px;
+        cursor: pointer;
+    }
+</style>
+</head>
+<body>
+
+<!-- Menu -->
+<div id="menuScreen">
+    <h1>FIGHTER</h1>
+    <button id="startBtn">START GAME</button>
+    <button id="instructionsBtn">INSTRUCTIONS</button>
+    <button id="highScoreBtn">HIGH SCORE</button>
+</div>
+
+<!-- Instructions Modal -->
+<div id="instructions">
+    <h2>Cara Bermain</h2>
+    <p>Gunakan tombol <strong>Arrow Left / Arrow Right</strong> untuk bergerak.<br>
+    Tekan <strong>Space</strong> untuk menembak musuh.<br>
+    Hindari musuh atau biarkan mereka melewati bawah, karena akan mengurangi nyawa.<br>
+    Score bertambah setiap musuh hancur, dan kecepatan musuh meningkat tiap 50 skor.<br>
+    Game Over jika nyawa habis.</p>
+    <button id="closeInstructions">Tutup</button>
+</div>
+
+<canvas id="gameCanvas" width="400" height="600"></canvas>
+
+<script>
+// ======= Setup Canvas =======
+const canvas = document.getElementById("gameCanvas");
+const ctx = canvas.getContext("2d");
+const W = canvas.width;
+const H = canvas.height;
+
+// ======= Load Images =======
+const playerImg = new Image();
+playerImg.src = "player.png"; // Pesawat player
+const enemyImg = new Image();
+enemyImg.src = "musuh.png"; // Musuh
+const explosionImg = new Image();
+explosionImg.src = "ledakan.png"; // Ledakan
+
+// ======= Load Sounds =======
+const explosionSound = new Audio("https://www.soundjay.com/explosion/explosion-02.mp3");
+const menuMusic = new Audio("https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3");
+menuMusic.loop = true;
+menuMusic.volume = 0.3;
+
+// ======= Game Variables =======
+let player = { x: W/2 - 25, y: H - 60, width: 50, height: 50, speed: 5, lives: 3 };
+let bullets = [];
+let enemies = [];
+let explosions = [];
+let stars = [];
+let score = 0;
+let enemySpeedMultiplier = 1;
+let gameOver = false;
+let gameStarted = false;
+let enemyInterval;
+let highScore = localStorage.getItem("highScore") || 0;
+
+// ======= Create Stars =======
+for(let i=0; i<50; i++){
+    stars.push({x: Math.random()*W, y: Math.random()*H, size: Math.random()*2+1});
+}
+
+// ======= Key Controls =======
+let keys = {};
+document.addEventListener("keydown", (e)=>{ keys[e.key] = true; });
+document.addEventListener("keyup", (e)=>{ keys[e.key] = false; });
+
+// ======= Spawn Enemies =======
+function spawnEnemy() {
+    let x = Math.random() * (W-40);
+    enemies.push({x: x, y: -50, width: 40, height: 40, speed: (Math.random()*2+1)*enemySpeedMultiplier});
+}
+
+// ======= Shoot Bullet =======
+function shoot() {
+    bullets.push({x: player.x + player.width/2 - 5, y: player.y, width: 10, height: 20, speed: 6});
+}
+document.addEventListener("keydown", (e)=>{
+    if(e.key === " ") shoot();
+});
+
+// ======= Explosion =======
+function addExplosion(x, y) {
+    explosions.push({x: x, y: y, frame: 0});
+    explosionSound.play();
+}
+
+// ======= Collision Check =======
+function isColliding(a,b){
+    return a.x < b.x + b.width &&
+           a.x + a.width > b.x &&
+           a.y < b.y + b.height &&
+           a.y + a.height > b.y;
+}
+
+// ======= Game Over =======
+function checkGameOver() {
+    if(player.lives <= 0){
+        gameOver = true;
+        clearInterval(enemyInterval);
+        if(score > highScore){
+            highScore = score;
+            localStorage.setItem("highScore", highScore);
+        }
+    }
+}
+
+// ======= Update Game =======
+function update() {
+    if(gameOver || !gameStarted) return;
+
+    // Move player
+    if(keys["ArrowLeft"] && player.x > 0) player.x -= player.speed;
+    if(keys["ArrowRight"] && player.x + player.width < W) player.x += player.speed;
+
+    // Move bullets
+    for(let i=bullets.length-1; i>=0; i--){
+        bullets[i].y -= bullets[i].speed;
+        if(bullets[i].y < -bullets[i].height) bullets.splice(i,1);
+    }
+
+    // Move enemies
+    for(let i=enemies.length-1; i>=0; i--){
+        enemies[i].y += enemies[i].speed;
+        if(enemies[i].y > H){
+            enemies.splice(i,1);
+            player.lives -= 1;
+            checkGameOver();
+        }
+    }
+
+    // Move stars
+    for(let s of stars){
+        s.y += 1;
+        if(s.y > H) s.y = 0;
+    }
+
+    // Collision bullets vs enemies
+    for(let i=enemies.length-1; i>=0; i--){
+        let enemy = enemies[i];
+        for(let j=bullets.length-1; j>=0; j--){
+            let bullet = bullets[j];
+            if(isColliding(bullet, enemy)){
+                addExplosion(enemy.x, enemy.y);
+                enemies.splice(i,1);
+                bullets.splice(j,1);
+                score += 10;
+                enemySpeedMultiplier = 1 + Math.floor(score/50)*0.2;
+                break;
+            }
+        }
+        if(isColliding(player, enemy)){
+            addExplosion(enemy.x, enemy.y);
+            enemies.splice(i,1);
+            player.lives -= 1;
+            checkGameOver();
+        }
+    }
+
+    // Update explosions
+    for(let i=explosions.length-1; i>=0; i--){
+        explosions[i].frame += 1;
+        if(explosions[i].frame > 5) explosions.splice(i,1);
+    }
+}
+
+// ======= Draw Game =======
+function draw() {
+    ctx.clearRect(0,0,W,H);
+
+    // Draw stars
+    ctx.fillStyle = "white";
+    for(let s of stars){
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, s.size, 0, Math.PI*2);
+        ctx.fill();
+    }
+
+    if(gameStarted){
+        // Draw player
+        ctx.drawImage(playerImg, player.x, player.y, player.width, player.height);
+
+        // Draw enemies
+        for(let e of enemies){
+            ctx.drawImage(enemyImg, e.x, e.y, e.width, e.height);
+        }
+
+        // Draw bullets
+        ctx.fillStyle = "yellow";
+        for(let b of bullets){
+            ctx.fillRect(b.x, b.y, b.width, b.height);
+        }
+
+        // Draw explosions
+        for(let exp of explosions){
+            ctx.drawImage(explosionImg, exp.x-10, exp.y-10, 50, 50);
+        }
+
+        // Draw score & lives
+        ctx.fillStyle = "white";
+        ctx.font = "20px Arial";
+        ctx.fillText("Score: " + score, 10, 25);
+        ctx.fillText("Lives: " + player.lives, 10, 50);
+
+        // Game Over
+        if(gameOver){
+            ctx.fillStyle = "red";
+            ctx.font = "40px Arial";
+            ctx.fillText("GAME OVER", W/2 - 120, H/2);
+            ctx.font = "20px Arial";
+            ctx.fillText("Refresh untuk main lagi", W/2 - 100, H/2 + 40);
+        }
+    }
+}
+
+// ======= Game Loop =======
+function gameLoop() {
+    update();
+    draw();
+    requestAnimationFrame(gameLoop);
+}
+gameLoop();
+
+// ======= Menu Buttons =======
+document.getElementById("startBtn").addEventListener("click", ()=>{
+    document.getElementById("menuScreen").style.display = "none";
+    gameStarted = true;
+    enemyInterval = setInterval(spawnEnemy, 1500);
+    menuMusic.pause();
+});
+
+document.getElementById("instructionsBtn").addEventListener("click", ()=>{
+    document.getElementById("instructions").style.display = "block";
+});
+
+document.getElementById("closeInstructions").addEventListener("click", ()=>{
+    document.getElementById("instructions").style.display = "none";
+});
+
+document.getElementById("highScoreBtn").addEventListener("click", ()=>{
+    alert("High Score: " + highScore);
+});
+
+// ======= Play menu music =======
+menuMusic.play();
+</script>
+
+</body>
+</html>
